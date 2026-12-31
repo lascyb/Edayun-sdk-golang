@@ -35,21 +35,3 @@ func WithTimeout(d time.Duration) Option {
 func WithUserAgent(ua string) Option {
 	return func(c *Client) { c.userAgent = ua }
 }
-
-// WithMaxRateLimitRetries 设置 HTTP 429/5xx 最大重试次数，默认 5。
-func WithMaxRateLimitRetries(n int) Option {
-	return func(c *Client) {
-		if n >= 0 {
-			c.maxRateLimitRetries = n
-		}
-	}
-}
-
-// WithMaxNetworkRetries 设置网络错误最大重试次数，默认 5。
-func WithMaxNetworkRetries(n int) Option {
-	return func(c *Client) {
-		if n >= 0 {
-			c.maxNetworkRetries = n
-		}
-	}
-}

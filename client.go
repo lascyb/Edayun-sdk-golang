@@ -25,15 +25,13 @@ const (
 type Client struct {
 	mu sync.RWMutex
 
-	accessToken         string
-	appKey              string
-	appSecret           string
-	baseURL             string
-	httpClient          *http.Client
-	userAgent           string
-	maxRateLimitRetries int
-	maxNetworkRetries   int
-	now                 func() time.Time
+	accessToken string
+	appKey      string
+	appSecret   string
+	baseURL     string
+	httpClient  *http.Client
+	userAgent   string
+	now         func() time.Time
 }
 
 // NewClient 创建客户端。accessToken 可为 "Bearer xxx" 或裸 token（自动补 Bearer）。
@@ -42,15 +40,13 @@ func NewClient(accessToken, appKey, appSecret string, opts ...Option) (*Client, 
 		return nil, ErrMissingCredential
 	}
 	c := &Client{
-		accessToken:         normalizeToken(accessToken),
-		appKey:              appKey,
-		appSecret:           appSecret,
-		baseURL:             BaseURLProd,
-		httpClient:          &http.Client{Timeout: defaultTimeout},
-		userAgent:           defaultUserAgent,
-		maxRateLimitRetries: 5,
-		maxNetworkRetries:   5,
-		now:                 time.Now,
+		accessToken: normalizeToken(accessToken),
+		appKey:      appKey,
+		appSecret:   appSecret,
+		baseURL:     BaseURLProd,
+		httpClient:  &http.Client{Timeout: defaultTimeout},
+		userAgent:   defaultUserAgent,
+		now:         time.Now,
 	}
 	for _, opt := range opts {
 		opt(c)

@@ -5,7 +5,7 @@
 ## 安装
 
 ```shell
-go get github.com/lascyb/Edayun-sdk-golang@v0.1.0
+go get github.com/lascyb/Edayun-sdk-golang@v0.2.0
 ```
 
 ## 鉴权
@@ -31,4 +31,4 @@ err = c.Do(ctx, "/webApi/order/v1/listOrderPage", map[string]any{
 }, &resp)
 ```
 
-`DoRaw` 内对网络错误与 HTTP 429/5xx 做指数退避重试；每次重试重新签名。
+SDK 不重试，是否重试由调用方决定。发送请求或读取响应失败时可用 `errors.Is(err, ErrTransport)` 判断。

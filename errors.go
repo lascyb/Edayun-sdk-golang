@@ -8,6 +8,8 @@ import (
 var (
 	// ErrMissingCredential AccessToken / AppKey / AppSecret 为空。
 	ErrMissingCredential = errors.New("edayun: accessToken, appKey and appSecret are required")
+	// ErrTransport 发送请求或读取响应失败，可用 errors.Is 判断。
+	ErrTransport = errors.New("edayun: transport error")
 )
 
 // APIError 网关返回非 2xx 状态码。

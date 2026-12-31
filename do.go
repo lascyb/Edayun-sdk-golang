@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Do 调用接口。path 如 /webApi/order/v1/listOrderPage。
@@ -33,7 +32,6 @@ func (c *Client) Do(ctx context.Context, path string, req, resp any) error {
 }
 
 // DoRaw 以原始 JSON body 调用接口，返回原始响应体。
-// 在 DoRaw 内完成读 body，并对网络错误 / 429 / 5xx 重试（每次重签）。
 func (c *Client) DoRaw(ctx context.Context, path string, body []byte) ([]byte, error) {
 	c.mu.RLock()
 	accessToken := c.accessToken
@@ -42,8 +40,6 @@ func (c *Client) DoRaw(ctx context.Context, path string, body []byte) ([]byte, e
 	baseURL := c.baseURL
 	httpClient := c.httpClient
 	userAgent := c.userAgent
-	maxRL := c.maxRateLimitRetries
-	maxNet := c.maxNetworkRetries
 	now := c.now
 	c.mu.RUnlock()
 
@@ -54,86 +50,38 @@ func (c *Client) DoRaw(ctx context.Context, path string, body []byte) ([]byte, e
 		body = []byte("{}")
 	}
 
-	rateLimitAttempts := 0
-	networkAttempts := 0
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("edayun: context done: %w", err)
-		}
-		ts := strconv.FormatInt(now().UnixMilli(), 10)
-		sign, err := Sign(body, appSecret)
-		if err != nil {
-			return nil, err
-		}
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(body))
-		if err != nil {
-			return nil, fmt.Errorf("edayun: build request: %w", err)
-		}
-		httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
-		httpReq.Header.Set("Accept", "application/json")
-		httpReq.Header.Set("Authorization", accessToken)
-		httpReq.Header.Set("appKey", appKey)
-		httpReq.Header.Set("timestamp", ts)
-		httpReq.Header.Set("sign", sign)
-		if userAgent != "" {
-			httpReq.Header.Set("User-Agent", userAgent)
-		}
-
-		httpResp, err := httpClient.Do(httpReq)
-		if err != nil {
-			if networkAttempts >= maxNet {
-				return nil, fmt.Errorf("edayun: network error after %d retries: %w", networkAttempts, err)
-			}
-			networkAttempts++
-			if err := sleepCancelable(ctx, exponentialBackoff(networkAttempts, time.Minute)); err != nil {
-				return nil, fmt.Errorf("edayun: context done: %w", err)
-			}
-			continue
-		}
-		raw, readErr := io.ReadAll(httpResp.Body)
-		_ = httpResp.Body.Close()
-		if readErr != nil {
-			if networkAttempts >= maxNet {
-				return nil, fmt.Errorf("edayun: read response: %w", readErr)
-			}
-			networkAttempts++
-			if err := sleepCancelable(ctx, exponentialBackoff(networkAttempts, time.Minute)); err != nil {
-				return nil, fmt.Errorf("edayun: context done: %w", err)
-			}
-			continue
-		}
-
-		switch {
-		case httpResp.StatusCode >= 200 && httpResp.StatusCode < 300:
-			return raw, nil
-		case httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode >= 500:
-			if rateLimitAttempts >= maxRL {
-				return nil, &APIError{StatusCode: httpResp.StatusCode, Body: raw}
-			}
-			wait := waitRetryAfter(httpResp.Header.Get("Retry-After"), rateLimitAttempts)
-			rateLimitAttempts++
-			if err := sleepCancelable(ctx, wait); err != nil {
-				return nil, fmt.Errorf("edayun: context done: %w", err)
-			}
-			continue
-		default:
-			return nil, &APIError{StatusCode: httpResp.StatusCode, Body: raw}
-		}
+	ts := strconv.FormatInt(now().UnixMilli(), 10)
+	sign, err := Sign(body, appSecret)
+	if err != nil {
+		return nil, err
 	}
-}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("edayun: build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", accessToken)
+	httpReq.Header.Set("appKey", appKey)
+	httpReq.Header.Set("timestamp", ts)
+	httpReq.Header.Set("sign", sign)
+	if userAgent != "" {
+		httpReq.Header.Set("User-Agent", userAgent)
+	}
 
-func sleepCancelable(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return ctx.Err()
+	httpResp, err := httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("%w: send request: %w", ErrTransport, err)
 	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
+	defer httpResp.Body.Close()
+	raw, err := io.ReadAll(httpResp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read response: %w", ErrTransport, err)
 	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		return nil, &APIError{StatusCode: httpResp.StatusCode, Body: raw}
+	}
+	return raw, nil
 }
 
 func marshalBody(req any) ([]byte, error) {
